@@ -28,7 +28,7 @@ jobs:
         uses: actions/configure-pages@v6.0.0
       - name: Cache mdBook binaries
         id: cache-mdbook
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/mdbook
