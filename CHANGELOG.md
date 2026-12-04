@@ -12,9 +12,6 @@ No public releases have been published yet; all current work is tracked under **
 ## [Unreleased]
 
 ### Added
-- (nothing yet)
-
-## [0.1.0] - 2026-12-03
 - **Compact PowerShell 7.x TUI & headless CLI:** Single-source-of-truth catalog (`scripts\catalog.ps1`) powering a flicker-free keyboard-driven TUI (`↑/↓` navigation, `1`–`9` hotkeys, `/` live search, live `D` Dry-Run and `L` Log toggles, status toasts) and headless CLI flags.
 - **CFA management suite (5 modules · 15 actions):**
   - *Scan & Allow:* multi-drive smart scan with Authenticode verification, targeted folder/`.exe` scan, and manual executable add.
@@ -43,6 +40,7 @@ No public releases have been published yet; all current work is tracked under **
 - The TUI detects window resizes while waiting for input and repaints immediately at the new width.
 - The configuration parser reports out-of-range integer warnings instead of silently clamping, because an empty warning list was being treated as false.
 - Defender's unelevated `N/A:` allowlist placeholders are no longer treated as real exclusion paths. Allowlist-dependent actions request elevation, and unelevated import previews warn that the diff assumes an empty current allowlist.
+- `clear-apps --dry-run` now reports `DryRun = true` even when the allowlist is already empty.
 
 ### Security
 - Least-privilege execution by default; UAC elevation is requested only for actions that touch Defender preferences or scheduled tasks.
@@ -51,5 +49,4 @@ No public releases have been published yet; all current work is tracked under **
 - Dry-run mode never writes Defender preferences.
 - SHA-256 sidecar manifests detect modified or corrupted snapshots before import.
 
-[Unreleased]: https://github.com/HELIX-Origin-Dev/cfa-manager/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/HELIX-Origin-Dev/cfa-manager/commits/v0.1.0
+[Unreleased]: https://github.com/HELIX-Origin-Dev/cfa-manager/commits/main
