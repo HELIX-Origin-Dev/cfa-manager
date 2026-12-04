@@ -1,0 +1,325 @@
+name: Release Packaging
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Git tag to package (use a real version tag only when publishing)"
+        required: true
+        default: "dev-test"
+        type: string
+      dry_run:
+        description: "Build & verify ZIP artifact only (do not publish a GitHub Release)"
+        required: false
+        default: true
+        type: boolean
+      notes_file:
+        description: "Optional path to a pre-authored release notes Markdown file"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    name: Package Runtime ZIP & Publish Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Determine release metadata & previous tag
+        id: meta
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if ($env:GITHUB_EVENT_NAME -eq "push") {
+            $Tag    = $env:GITHUB_REF_NAME
+            $DryRun = "false"
+          } else {
+            $Tag    = "${{ inputs.tag }}".Trim()
+            $DryRun = "${{ inputs.dry_run }}".ToLowerInvariant()
+          }
+          if ([string]::IsNullOrWhiteSpace($Tag)) {
+            throw "Release tag cannot be empty."
+          }
+
+          $SafeTag      = ($Tag -replace '[^a-zA-Z0-9._-]', '-')
+          $IsPrerelease = if ($SafeTag -match '-') { "true" } else { "false" }
+          $ZipName      = "cfa-manager-$SafeTag.zip"
+          $ShaName      = "$ZipName.sha256"
+          $IsoDate      = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+
+          $AllTags = @(git tag --sort=-v:refname 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne $SafeTag })
+          $PrevTag = if ($AllTags.Count -gt 0) { $AllTags[0].Trim() } else { "" }
+
+          "tag=$SafeTag"              | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "prev_tag=$PrevTag"         | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "iso_date=$IsoDate"         | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "dry_run=$DryRun"           | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "prerelease=$IsPrerelease"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_name=$ZipName"         | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_name=$ShaName"         | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          Write-Host "Release Tag  : $SafeTag (Prerelease=$IsPrerelease, DryRun=$DryRun)"
+          Write-Host "Previous Tag : $(if ($PrevTag) { $PrevTag } else { 'none (initial release)' })"
+          Write-Host "Archive      : $ZipName"
+
+      - name: Pre-release validation (syntax & required runtime files)
+        id: validate
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          foreach ($Req in @("README.txt", "CFAManager.bat", "config.ini", "scripts")) {
+            if (-not (Test-Path -LiteralPath $Req)) {
+              throw "Required runtime path missing: $Req"
+            }
+          }
+
+          $AllPs1 = Get-ChildItem -Path ".\scripts" -Filter "*.ps1" -Recurse -File
+          if ($AllPs1.Count -eq 0) { throw "No PowerShell scripts found under scripts\." }
+
+          foreach ($File in $AllPs1) {
+            $Tokens = $null; $Errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($File.FullName, [ref]$Tokens, [ref]$Errors)
+            if ($Errors.Count -gt 0) {
+              throw "Syntax error in $($File.FullName): $($Errors[0].Message)"
+            }
+          }
+
+          "script_count=$($AllPs1.Count)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Validated $($AllPs1.Count) PowerShell 7 scripts under scripts\."
+
+      - name: Stage clean runtime files & create release ZIP
+        id: pack
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+          $StageDir = Join-Path $env:RUNNER_TEMP "stage-cfa-manager"
+          $DistDir  = Join-Path $env:RUNNER_TEMP "dist"
+          if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
+          if (Test-Path $DistDir)  { Remove-Item -Path $DistDir  -Recurse -Force }
+          New-Item -ItemType Directory -Path $StageDir, $DistDir -Force | Out-Null
+
+          # Strict allowlist: ship ONLY runtime files + README.txt (omit all .md, docs\, .github\, book\, tests\, etc.)
+          Copy-Item -LiteralPath "README.txt", "CFAManager.bat", "config.ini" -Destination $StageDir -Force
+          Copy-Item -LiteralPath "scripts" -Destination $StageDir -Recurse -Force
+
+          # Audit staged files to ensure zero repository/documentation clutter leaked in
+          $StagedFiles = Get-ChildItem -Path $StageDir -Recurse -File
+          foreach ($F in $StagedFiles) {
+            $Rel = $F.FullName.Substring($StageDir.Length + 1)
+            if ($Rel -match '(?i)\.md$' -or $Rel -match '(?i)^(\.git|\.github|docs|book|logs|backups|tests|extras|tools)(\\|$)') {
+              throw "Forbidden non-runtime file leaked into release stage: $Rel"
+            }
+          }
+
+          Write-Host "Staged $($StagedFiles.Count) runtime file(s):"
+          $StagedFiles | ForEach-Object { Write-Host "  - $($_.FullName.Substring($StageDir.Length + 1))" }
+
+          $ZipName = "${{ steps.meta.outputs.zip_name }}"
+          $ShaName = "${{ steps.meta.outputs.sha_name }}"
+          $ZipPath = Join-Path $DistDir $ZipName
+          $ShaPath = Join-Path $DistDir $ShaName
+
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $StageDir,
+            $ZipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+
+          $Hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$Hash  $ZipName" | Set-Content -LiteralPath $ShaPath -Encoding ASCII
+
+          "dist_dir=$DistDir"                   | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_path=$ZipPath"                   | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_path=$ShaPath"                   | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$Hash"                        | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "staged_count=$($StagedFiles.Count)"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          Write-Host "Created archive: $ZipPath ($([Math]::Round((Get-Item $ZipPath).Length / 1KB, 1)) KB)"
+          Write-Host "SHA-256        : $Hash"
+
+      - name: Generate org-standard release notes
+        id: notes
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $Tag          = "${{ steps.meta.outputs.tag }}"
+          $CleanVer     = $Tag.TrimStart('v')
+          $PrevTag      = "${{ steps.meta.outputs.prev_tag }}"
+          $IsoDate      = "${{ steps.meta.outputs.iso_date }}"
+          $ZipName      = "${{ steps.meta.outputs.zip_name }}"
+          $Hash         = "${{ steps.pack.outputs.sha256 }}"
+          $ScriptCount  = "${{ steps.validate.outputs.script_count }}"
+          $StagedCount  = "${{ steps.pack.outputs.staged_count }}"
+          $Repo         = $env:GITHUB_REPOSITORY
+          $RepoUrl      = "https://github.com/$Repo"
+          $CustomNotes  = "${{ inputs.notes_file }}".Trim()
+          $OutNotesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+
+          if (-not [string]::IsNullOrWhiteSpace($CustomNotes) -and (Test-Path -LiteralPath $CustomNotes -PathType Leaf)) {
+            Copy-Item -LiteralPath $CustomNotes -Destination $OutNotesFile -Force
+          } else {
+            $ChangelogBody = ""
+            if (Test-Path -LiteralPath ".\CHANGELOG.md" -PathType Leaf) {
+              $RawCl = Get-Content -LiteralPath ".\CHANGELOG.md" -Raw -Encoding UTF8
+              $EscVer = [regex]::Escape($CleanVer)
+              $Match  = [regex]::Match($RawCl, "(?ms)^##\s+\[v?$EscVer\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)")
+              if (-not $Match.Success) {
+                $Match = [regex]::Match($RawCl, "(?ms)^##\s+\[Unreleased\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)")
+              }
+              if ($Match.Success) {
+                $ChangelogBody = $Match.Groups[1].Value.Trim()
+                $ChangelogBody = ($ChangelogBody -replace '(?m)^\[[^\]]+\]:\s+\S+.*\r?$', '' -replace '(?m)^---\s*\r?$', '').Trim()
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Added\s*$', '### 🆕 Added'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Changed\s*$', '### 🧭 Changed'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Fixed\s*$', '### 🛠 Fixed'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Security\s*$', '### 🔐 Security'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Deprecated\s*$', '### ⏳ Deprecated'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Removed\s*$', '### 🗑 Removed'
+                $ChangelogBody = $ChangelogBody -replace '(?m)^###\s+Breaking(?:\s+changes)?\s*$', '### ⚠️ Breaking changes'
+              }
+            }
+
+            $Highlights = [System.Collections.Generic.List[string]]::new()
+            if (-not [string]::IsNullOrWhiteSpace($ChangelogBody)) {
+              foreach ($Line in ($ChangelogBody -split '\r?\n')) {
+                if ($Line -match '^\-\s+(.+)$') {
+                  $Highlights.Add($Line.Trim())
+                  if ($Highlights.Count -ge 3) { break }
+                }
+              }
+            }
+
+            $PrevDisplay = if (-not [string]::IsNullOrWhiteSpace($PrevTag)) { "``$PrevTag``" } else { "Initial release" }
+            $CompareUrl  = if (-not [string]::IsNullOrWhiteSpace($PrevTag)) {
+              "$RepoUrl/compare/$PrevTag...$Tag"
+            } else {
+              "$RepoUrl/commits/$Tag"
+            }
+
+            $BumpLabel = if ($Tag -match '-') { "pre-release" } elseif ([string]::IsNullOrWhiteSpace($PrevTag)) { "initial" } else { "release" }
+
+            $BodyLines = [System.Collections.Generic.List[string]]::new()
+            $BodyLines.Add("# 🎉 CFA Exclusion Manager $Tag")
+            $BodyLines.Add("")
+            $BodyLines.Add("> Portable PowerShell 7.x CLI and interactive TUI for managing Windows Defender Controlled Folder Access allowed applications, with Authenticode scanning, JSON backup/restore, safe dry-runs, and optional diagnostic logging.")
+            $BodyLines.Add("")
+            $BodyLines.Add("## 📊 Release at a glance")
+            $BodyLines.Add("")
+            $BodyLines.Add("| Field | Value |")
+            $BodyLines.Add("|---|---|")
+            $BodyLines.Add("| Version | ``$Tag`` |")
+            $BodyLines.Add("| Released | ``$IsoDate`` |")
+            $BodyLines.Add("| Previous version | $PrevDisplay |")
+            $BodyLines.Add("| Release type | ``$BumpLabel`` |")
+            $BodyLines.Add("| Package archive | ``$ZipName`` ($StagedCount runtime files; includes ``README.txt`` and ``config.ini``; excludes repo Markdown/docs) |")
+            $BodyLines.Add("| SHA-256 | ``$Hash`` |")
+            $BodyLines.Add("| Comparison | $CompareUrl |")
+            $BodyLines.Add("")
+
+            if ($Highlights.Count -gt 0) {
+              $BodyLines.Add("## ✨ Highlights")
+              $BodyLines.Add("")
+              foreach ($Hl in $Highlights) {
+                $BodyLines.Add($Hl)
+              }
+              $BodyLines.Add("")
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($ChangelogBody)) {
+              $BodyLines.Add("## 🔎 What changed")
+              $BodyLines.Add("")
+              $BodyLines.Add($ChangelogBody)
+              $BodyLines.Add("")
+            }
+
+            $BodyLines.Add("## 🧭 Upgrade and action required")
+            $BodyLines.Add("")
+            $BodyLines.Add("| Audience | Action | Why |")
+            $BodyLines.Add("|---|---|---|")
+            $BodyLines.Add("| New users | Extract ``$ZipName`` and run ``CFAManager.bat`` (or ``--list`` / ``--run <id>``) | Standalone portable package powered by native Defender and PowerShell 7 |")
+            $BodyLines.Add("| Existing users | Extract ``$ZipName`` over your folder, keeping your customized ``config.ini`` and ``scripts\modules\*.ps1`` packs | Updates built-in scripts without touching your configuration or custom modules |")
+            $BodyLines.Add("")
+            $BodyLines.Add("Verify archive integrity in PowerShell 7:")
+            $BodyLines.Add("")
+            $BodyLines.Add('```powershell')
+            $BodyLines.Add("(Get-FileHash "".\$ZipName"" -Algorithm SHA256).Hash -ieq ""$Hash""")
+            $BodyLines.Add('```')
+            $BodyLines.Add("")
+            $BodyLines.Add("## ✅ Verification")
+            $BodyLines.Add("")
+            $BodyLines.Add("| Check | Result | Evidence |")
+            $BodyLines.Add("|---|---|---|")
+            $BodyLines.Add("| PowerShell 7 AST syntax | passed | Validated $ScriptCount scripts under ``scripts\`` |")
+            $BodyLines.Add("| Runtime package allowlist audit | passed | Staged $StagedCount files; verified 0 ``.md``, ``docs\``, ``.github\``, ``book\``, or ``tests\`` leaks |")
+            $BodyLines.Add("| Archive & SHA-256 generation | passed | Generated ``$ZipName`` and ``$ZipName.sha256`` |")
+            $BodyLines.Add("")
+            $BodyLines.Add("## 🔗 Links")
+            $BodyLines.Add("")
+            $BodyLines.Add("- Comparison: $CompareUrl")
+            $BodyLines.Add("- Changelog: $RepoUrl/blob/$Tag/CHANGELOG.md")
+            $BodyLines.Add("- Documentation: $RepoUrl/blob/$Tag/docs/user/getting-started.md")
+            $BodyLines.Add("- Support: $RepoUrl/blob/$Tag/SUPPORT.md")
+            $BodyLines.Add("")
+            $BodyLines.Add("## 🙏 Thanks")
+            $BodyLines.Add("")
+            $BodyLines.Add("Thank you to everyone who contributed feedback, testing, or fixes for this release.")
+
+            ($BodyLines -join "`n") | Set-Content -LiteralPath $OutNotesFile -Encoding UTF8
+          }
+
+          "notes_path=$OutNotesFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Release notes prepared at $OutNotesFile"
+
+      - name: Upload packaged build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: cfa-manager-${{ steps.meta.outputs.tag }}
+          path: |
+            ${{ steps.pack.outputs.zip_path }}
+            ${{ steps.pack.outputs.sha_path }}
+            ${{ steps.notes.outputs.notes_path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ steps.meta.outputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $Tag        = "${{ steps.meta.outputs.tag }}"
+          $ZipPath    = "${{ steps.pack.outputs.zip_path }}"
+          $ShaPath    = "${{ steps.pack.outputs.sha_path }}"
+          $NotesFile  = "${{ steps.notes.outputs.notes_path }}"
+          $Prerelease = "${{ steps.meta.outputs.prerelease }}" -eq "true"
+
+          $null = gh release view $Tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $Tag $ZipPath $ShaPath --clobber
+            gh release edit $Tag --notes-file $NotesFile
+          } else {
+            $ArgsList = @(
+              "release", "create", $Tag,
+              $ZipPath, $ShaPath,
+              "--title", "CFA Exclusion Manager $Tag",
+              "--notes-file", $NotesFile
+            )
+            if ($Prerelease) { $ArgsList += "--prerelease" }
+            & gh @ArgsList
+          }

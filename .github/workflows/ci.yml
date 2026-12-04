@@ -1,0 +1,135 @@
+name: CI Validation & Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: PowerShell 7 Syntax, Lint, Pester 5, Line Endings & Docs
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify PowerShell 7 syntax across scripts\
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $AllPs1 = Get-ChildItem -Path ".\scripts" -Filter "*.ps1" -Recurse -File | Sort-Object FullName
+          if ($AllPs1.Count -lt 7) {
+            throw "Expected at least 7 .ps1 scripts under scripts\, found $($AllPs1.Count)."
+          }
+
+          foreach ($File in $AllPs1) {
+            $Tokens = $null; $Errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($File.FullName, [ref]$Tokens, [ref]$Errors)
+            if ($Errors.Count -gt 0) {
+              $Msg = ($Errors | ForEach-Object { "L$($_.Extent.StartLineNumber): $($_.Message)" }) -join "; "
+              throw "Syntax error in $($File.FullName): $Msg"
+            }
+            Write-Host "[PASS] Syntax valid: $($File.FullName)"
+          }
+
+      - name: Run PSScriptAnalyzer (Error severity)
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+          }
+          $Findings = Invoke-ScriptAnalyzer -Path ".\scripts" -Recurse -Severity Error
+          if ($Findings -and $Findings.Count -gt 0) {
+            $Findings | Format-Table -AutoSize
+            throw "PSScriptAnalyzer reported $($Findings.Count) Error-level issue(s)."
+          }
+          Write-Host "[PASS] PSScriptAnalyzer found 0 Error-level issues."
+
+      - name: Run Pester 5 unit & integration test suite
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Pester5 = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [version]'5.0.0' }
+          if (-not $Pester5) {
+            Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck -ErrorAction Stop
+          }
+          Import-Module Pester -MinimumVersion 5.0.0 -Force
+          $Config = New-PesterConfiguration
+          $Config.Run.Path = ".\tests\CFAManager.Tests.ps1"
+          $Config.Run.Exit = $true
+          $Config.Output.Verbosity = "Detailed"
+          Invoke-Pester -Configuration $Config
+
+      - name: Verify line endings (CRLF runtime, LF Markdown)
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Results = [System.Collections.Generic.List[string]]::new()
+
+          $RuntimeFiles = Get-ChildItem -Path . -Recurse -File -Include '*.bat', '*.ps1', '*.txt', '*.ini' |
+            Where-Object { $_.FullName -notmatch '[\\/](\.git|book|logs|backups)[\\/]' }
+          foreach ($File in $RuntimeFiles) {
+            $Bytes = [System.IO.File]::ReadAllBytes($File.FullName)
+            for ($i = 0; $i -lt $Bytes.Length - 1; $i++) {
+              if ($Bytes[$i] -eq 10 -and $Bytes[$i - 1] -ne 13) {
+                $Results.Add("LF found in runtime file: $($File.FullName)")
+                break
+              }
+            }
+          }
+
+          $MarkdownFiles = Get-ChildItem -Path . -Recurse -File -Filter '*.md' |
+            Where-Object { $_.FullName -notmatch '[\\/](\.git|book|logs|backups)[\\/]' }
+          foreach ($File in $MarkdownFiles) {
+            $Bytes = [System.IO.File]::ReadAllBytes($File.FullName)
+            for ($i = 1; $i -lt $Bytes.Length; $i++) {
+              if ($Bytes[$i] -eq 10 -and $Bytes[$i - 1] -eq 13) {
+                $Results.Add("CRLF found in Markdown file: $($File.FullName)")
+                break
+              }
+            }
+          }
+
+          if ($Results.Count -gt 0) {
+            throw ("Line-ending violations:`n" + ($Results -join "`n"))
+          }
+          Write-Host "[PASS] Checked $($RuntimeFiles.Count) runtime files (CRLF) and $($MarkdownFiles.Count) Markdown files (LF)."
+
+      - name: Verify Markdown documentation links & release allowlist
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          foreach ($Req in @("README.txt", "CFAManager.bat", "config.ini", "scripts")) {
+            if (-not (Test-Path -LiteralPath $Req)) {
+              throw "Required runtime path missing for release packaging: $Req"
+            }
+          }
+
+          $MdFiles = Get-ChildItem -Recurse -Filter "*.md" -File
+          $Broken  = @()
+          foreach ($F in $MdFiles) {
+            $Text = Get-Content -LiteralPath $F.FullName -Raw
+            foreach ($M in [regex]::Matches($Text, '\[[^\]]+\]\(([^)#]+)\)')) {
+              $Href = $M.Groups[1].Value.Trim()
+              if ($Href -match '^(https?:|mailto:|#)') { continue }
+              $Resolved = Join-Path $F.DirectoryName $Href
+              if (-not (Test-Path -LiteralPath $Resolved)) {
+                $Broken += "$($F.FullName) -> $Href"
+              }
+            }
+          }
+          if ($Broken.Count -gt 0) {
+            throw ("Broken relative Markdown links:`n" + ($Broken -join "`n"))
+          }
+          Write-Host "[PASS] Checked $($MdFiles.Count) Markdown files: 0 broken relative links."

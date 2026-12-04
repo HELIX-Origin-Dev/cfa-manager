@@ -1,0 +1,50 @@
+# Path-based PR labeling rules for HELIX-Origin-Dev/cfa-manager (actions/labeler v7)
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.md'
+          - 'README.txt'
+          - 'book.toml'
+          - 'docs/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/workflows/**'
+          - '.github/labeler.yml'
+          - '.github/dependabot.yml'
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'tests/**'
+
+area:core:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/cfa_core.ps1'
+          - 'scripts/ps/**'
+
+area:catalog:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/catalog.ps1'
+          - 'scripts/modules/**'
+
+area:ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/menu.ps1'
+          - 'scripts/tui.ps1'
+          - 'CFAManager.bat'
+
+area:config:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/config.ps1'
+          - 'config.ini'
+
+area:logging:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/logger.ps1'

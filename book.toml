@@ -1,0 +1,26 @@
+[book]
+title = "CFA Exclusion Manager"
+authors = ["HELIX-Origin-Dev"]
+description = "Documentation for the PowerShell 7.x Windows Defender Controlled Folder Access exclusion manager."
+src = "docs"
+language = "en"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[preprocessor.mermaid]
+command = "mdbook-mermaid"
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "navy"
+site-url = "https://cfa-manager.helix-origin.club/"
+cname = "cfa-manager.helix-origin.club"
+git-repository-url = "https://github.com/HELIX-Origin-Dev/cfa-manager"
+edit-url-template = "https://github.com/HELIX-Origin-Dev/cfa-manager/edit/main/{path}"
+additional-js = ["mermaid.min.js", "mermaid-init.js"]
+additional-css = ["docs/css/custom.css"]
+
+[output.html.search]
+enable = true

@@ -1,0 +1,79 @@
+name: Bug Report
+description: Report a defect in the interactive menu, CLI flags, CFA actions, or pluggable modules.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report an issue! Please redact any personal usernames or private local paths before pasting output.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - CFAManager.bat / scripts\menu.ps1 (CLI, TUI & Search)
+        - Scan & Allow (smart-scan / scan-path / add-app)
+        - Manage Allowlist (list-apps / remove-app / clear-apps)
+        - Backup & Restore (export-backup / import-backup)
+        - Diagnostics (cfa-status / config-info / log-info)
+        - Configuration parsing (config.ini)
+        - Logging / retention
+        - Pluggable Modules (scripts\modules\*.ps1)
+        - Documentation / Release Packaging
+    validations:
+      required: true
+
+  - type: input
+    id: ps_version
+    attributes:
+      label: PowerShell 7 Version (`$PSVersionTable.PSVersion`)
+      placeholder: "e.g., 7.5.0 or 7.7.0"
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: Windows Build
+      placeholder: "e.g., Windows 11 24H2 Build 26100 (x64)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: elevation
+    attributes:
+      label: Was the session elevated?
+      options:
+        - "Yes — UAC approved"
+        - "No — standard user"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Clearly describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `CFAManager.bat --run ...` or select module ... in the interactive menu
+        2. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant Console Output / Exit Codes
+      render: text
+    validations:
+      required: false

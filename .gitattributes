@@ -1,0 +1,11 @@
+# Ensure Windows batch, PowerShell, config, and release text files use CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.txt text eol=crlf
+*.ini text eol=crlf
+
+# Markdown, YAML, and JSON stay LF for cross-platform tooling
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf

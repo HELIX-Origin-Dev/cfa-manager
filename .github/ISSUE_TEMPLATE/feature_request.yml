@@ -1,0 +1,42 @@
+name: Feature Request
+description: Suggest a new CFA action, pluggable module, or CLI enhancement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Feature Category
+      options:
+        - New CFA Action
+        - Pluggable Module (scripts\modules\*.ps1)
+        - CLI Flag / Dry-Run / Headless Automation
+        - Documentation / CI / Release Packaging
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: Describe the Controlled Folder Access workflow this feature helps solve.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working (action ID, menu module, dry-run behavior, elevation needs).
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: design_check
+    attributes:
+      label: Design Alignment
+      options:
+        - label: Works via both interactive menu and CLI flag (--run <id>)
+        - label: Supports --dry-run safely and uses built-in Defender / PowerShell 7 tooling
+        - label: Marks Admin-required actions correctly
