@@ -1162,8 +1162,10 @@ function Show-CfaStatusReport {
         }
     }
 
+    $allowedCount = if ($status.AllowlistReadable) { $status.AllowedApps.Count } else { 'unavailable' }
+    $folderCount = if ($status.ProtectedFoldersReadable) { $status.ProtectedFolders.Count } else { 'unavailable' }
     return New-CfaActionResult -Action 'cfa-status' `
-        -Message ("CFA {0}; {1} allowed; {2} protected folder(s)" -f $status.ModeText, $status.AllowedApps.Count, $status.ProtectedFolders.Count) `
+        -Message ("CFA {0}; {1} allowed; {2} protected folder(s)" -f $status.ModeText, $allowedCount, $folderCount) `
         -Kind $(if ($status.Mode -eq 1) { 'ok' } elseif ($status.Mode -eq 2) { 'warn' } else { 'err' })
 }
 

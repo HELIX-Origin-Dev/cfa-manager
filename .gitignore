@@ -5,6 +5,8 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+*cookies*
+cookies.txt
 
 # Runtime state created by CFA Exclusion Manager
 logs/

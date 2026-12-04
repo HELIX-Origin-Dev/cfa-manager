@@ -41,8 +41,9 @@ function Initialize-CfaLogger {
     }
 
     # Prune rotated daily logs older than RetentionDays when using the default logs\ directory.
-    if ([string]::IsNullOrWhiteSpace($CustomLogPath) -and (Test-Path -LiteralPath $logDir)) {
-        $cutoff = (Get-Date).AddDays(-[Math]::Abs($RetentionDays))
+    # RetentionDays <= 0 disables pruning, matching BackupRetentionDays semantics.
+    if ([string]::IsNullOrWhiteSpace($CustomLogPath) -and (Test-Path -LiteralPath $logDir) -and $RetentionDays -gt 0) {
+        $cutoff = (Get-Date).AddDays(-$RetentionDays)
         Get-ChildItem -LiteralPath $logDir -Filter 'cfa-manager-*.log' -File -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -lt $cutoff } |
             Remove-Item -Force -ErrorAction SilentlyContinue
