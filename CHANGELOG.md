@@ -12,6 +12,9 @@ No public releases have been published yet; all current work is tracked under **
 ## [Unreleased]
 
 ### Added
+- (nothing yet)
+
+## [0.1.0] - 2026-12-03
 - **Compact PowerShell 7.x TUI & headless CLI:** Single-source-of-truth catalog (`scripts\catalog.ps1`) powering a flicker-free keyboard-driven TUI (`↑/↓` navigation, `1`–`9` hotkeys, `/` live search, live `D` Dry-Run and `L` Log toggles, status toasts) and headless CLI flags.
 - **CFA management suite (5 modules · 15 actions):**
   - *Scan & Allow:* multi-drive smart scan with Authenticode verification, targeted folder/`.exe` scan, and manual executable add.
@@ -48,4 +51,5 @@ No public releases have been published yet; all current work is tracked under **
 - Dry-run mode never writes Defender preferences.
 - SHA-256 sidecar manifests detect modified or corrupted snapshots before import.
 
-[Unreleased]: https://github.com/HELIX-Origin-Dev/cfa-manager/commits/main
+[Unreleased]: https://github.com/HELIX-Origin-Dev/cfa-manager/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/HELIX-Origin-Dev/cfa-manager/commits/v0.1.0
