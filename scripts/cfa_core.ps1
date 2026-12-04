@@ -630,7 +630,7 @@ function Invoke-CfaClearApps {
     $total = $apps.Count
     if ($total -eq 0) {
         Write-Host '  No CFA exclusions to clear.' -ForegroundColor Yellow
-        return New-CfaActionResult -Action 'clear-apps' -Message 'Allowlist is already empty' -Kind 'info'
+        return New-CfaActionResult -Action 'clear-apps' -DryRun:$DryRun -Message 'Allowlist is already empty' -Kind 'info'
     }
 
     if ($DryRun) {
